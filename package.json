@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "storage:migrate": "node scripts/migrate-assets-to-supabase.mjs",
     "storage:cleanup": "node scripts/cleanup-unused-storage.mjs",
     "start": "next start",
