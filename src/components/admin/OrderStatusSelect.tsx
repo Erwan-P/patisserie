@@ -36,6 +36,7 @@ export default function OrderStatusSelect({ id, currentStatus }: { id: string, c
   return (
     <div className="relative inline-flex items-center">
       <select
+        aria-label={`Statut de la commande ${id.slice(-8).toUpperCase()}`}
         disabled={loading}
         value={currentStatus}
         onChange={handleChange}

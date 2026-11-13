@@ -130,6 +130,8 @@ model StoreSettings {
   email              String   @default("contact@lamaisonsucree.fr")
   address            String   @default("15 Place Vendôme, 75001 Paris, France")
   isVacationMode     Boolean  @default(false)
+  ordersPaused       Boolean  @default(false)
+  seasonalEffects    Boolean  @default(false)
   hoursMonday        String   @default("Fermé")
   hoursTuesday       String   @default("08:00 - 19:30")
   hoursWednesday     String   @default("08:00 - 19:30")

@@ -37,7 +37,11 @@ export function validateProduct(input: ProductInput, mediaRequired: boolean): Pr
 export function validateSettings(input: Record<string, unknown>) {
   if (!input || typeof input !== "object") throw new Error("Paramètres invalides.");
   const email = normalizeEmail(input.email);
-  if (!email || typeof input.isVacationMode !== "boolean") throw new Error("Paramètres invalides.");
+  if (!email || typeof input.isVacationMode !== "boolean" ||
+      (input.ordersPaused !== undefined && typeof input.ordersPaused !== "boolean") ||
+      (input.seasonalEffects !== undefined && typeof input.seasonalEffects !== "boolean")) {
+    throw new Error("Paramètres invalides.");
+  }
   const schedule = (key: string) => {
     const value = boundedText(input[key], "Horaires", 100);
     if (value !== "Fermé" && !/^\d{2}:\d{2}\s*-\s*\d{2}:\d{2}(?:\s*,\s*\d{2}:\d{2}\s*-\s*\d{2}:\d{2})*$/.test(value)) {
@@ -48,6 +52,8 @@ export function validateSettings(input: Record<string, unknown>) {
   return {
     phone: boundedText(input.phone, "Téléphone", 50), email,
     address: boundedText(input.address, "Adresse", 500), isVacationMode: input.isVacationMode,
+    ordersPaused: input.ordersPaused as boolean | undefined,
+    seasonalEffects: input.seasonalEffects as boolean | undefined,
     hoursMonday: schedule("hoursMonday"), hoursTuesday: schedule("hoursTuesday"),
     hoursWednesday: schedule("hoursWednesday"), hoursThursday: schedule("hoursThursday"),
     hoursFriday: schedule("hoursFriday"), hoursSaturday: schedule("hoursSaturday"), hoursSunday: schedule("hoursSunday"),

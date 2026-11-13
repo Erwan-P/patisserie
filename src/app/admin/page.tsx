@@ -1,13 +1,10 @@
-import { ShoppingBag, TrendingUp, Users, PackageOpen, ArrowUp, ArrowDown } from "lucide-react";
+import { ShoppingBag, TrendingUp, Users, PackageOpen } from "lucide-react";
 import { getDashboardStats, getPopularProducts, PeriodFilter as PeriodFilterType } from "@/actions/dashboard";
-import Link from "next/link";
-import Image from "next/image";
 import { PeriodFilter, SortFilter } from "@/components/admin/DashboardFilters";
 
 import { prisma } from "@/lib/prisma";
-import { format } from "date-fns";
-import { fr } from "date-fns/locale";
-import OrderStatusSelect from "@/components/admin/OrderStatusSelect";
+import PickupCalendar from "@/components/admin/PickupCalendar";
+import { currentPickupDay, shiftPickupDay } from "@/lib/pickup-date";
 
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -28,14 +25,18 @@ export default async function AdminDashboard({
   const statsData = await getDashboardStats(period);
   const popularProducts = await getPopularProducts(sortBy, sortOrder);
   
-  // Fetch recent pending or paid orders
-  const recentOrders = await prisma.order.findMany({
+  const start = currentPickupDay();
+  const scheduledOrders = await prisma.order.findMany({
     where: {
-      status: { in: ["PENDING", "PAID", "PREPARING"] }
+      pickupDate: { gte: start, lt: shiftPickupDay(start, 14) },
     },
-    orderBy: { createdAt: "desc" },
-    take: 4,
-    include: { user: { select: { name: true, email: true } } }
+    orderBy: { pickupDate: "asc" },
+    select: {
+      id: true,
+      status: true,
+      pickupDate: true,
+      items: { select: { quantity: true, product: { select: { name: true } } } },
+    },
   });
 
   const stats = [
@@ -84,68 +85,34 @@ export default async function AdminDashboard({
         })}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mt-12">
-        <div className="lg:col-span-2 bg-background rounded-2xl border border-border p-6 shadow-sm flex flex-col">
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-xl font-bold">Commandes à préparer</h2>
-            <Link href="/admin/orders" className="text-xs font-bold text-primary hover:underline uppercase tracking-widest">
-              Voir tout
-            </Link>
-          </div>
-          
-          {recentOrders.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center py-12 text-muted-foreground">
-              <ShoppingBag className="w-12 h-12 mb-4 opacity-20" />
-              <p>Aucune commande en attente.</p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {recentOrders.map(order => (
-                <div key={order.id} className="flex items-center justify-between p-4 rounded-xl border border-border hover:bg-muted/30 transition-colors">
-                  <div>
-                    <div className="flex items-center gap-3 mb-1">
-                      <span className="font-mono text-xs font-semibold text-muted-foreground">#{order.id.slice(-8).toUpperCase()}</span>
-                      <span className="text-xs font-medium bg-primary/10 text-primary px-2 py-0.5 rounded-full">
-                        {order.total.toFixed(2)} €
-                      </span>
-                    </div>
-                    <p className="font-semibold text-sm">{order.user.name || order.user.email}</p>
-                    <p className="text-xs text-muted-foreground">{format(new Date(order.createdAt), "dd MMM, HH:mm", { locale: fr })}</p>
-                  </div>
-                  <OrderStatusSelect id={order.id} currentStatus={order.status} />
-                </div>
-              ))}
-            </div>
-          )}
+      <PickupCalendar start={start} orders={scheduledOrders} />
+
+      <div className="bg-background rounded-2xl border border-border p-6 shadow-sm">
+        <div className="flex items-center justify-between mb-6">
+          <h2 className="text-xl font-bold">Produits Populaires</h2>
+          <SortFilter period={period} sortBy={sortBy} sortOrder={sortOrder} />
         </div>
 
-        <div className="bg-background rounded-2xl border border-border p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-xl font-bold">Produits Populaires</h2>
-            <SortFilter period={period} sortBy={sortBy} sortOrder={sortOrder} />
-          </div>
-          
-          <div className="space-y-4">
-            {popularProducts.map((product) => (
-              <div key={product.id} className="flex items-center gap-4 p-2 hover:bg-muted/30 rounded-xl transition-colors">
-                {product.imageUrl && (
-                  <div className="relative w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 border border-border/50 bg-muted">
-                    <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover" />
-                  </div>
-                )}
-                <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-sm truncate">{product.name}</p>
-                  <p className="text-xs text-muted-foreground">{product.price.toFixed(2)} €</p>
+        <div className="space-y-4">
+          {popularProducts.map((product) => (
+            <div key={product.id} className="flex items-center gap-4 p-2 hover:bg-muted/30 rounded-xl transition-colors">
+              {product.imageUrl && (
+                <div className="relative w-12 h-12 rounded-lg overflow-hidden flex-shrink-0 border border-border/50 bg-muted">
+                  <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover" />
                 </div>
-                <div className="text-right flex-shrink-0">
-                  <p className="font-bold text-primary text-sm">{sortBy === "sales" ? product.sales : product.views} {sortBy === "sales" ? "ventes" : "vues"}</p>
-                </div>
+              )}
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-sm truncate">{product.name}</p>
+                <p className="text-xs text-muted-foreground">{product.price.toFixed(2)} €</p>
               </div>
-            ))}
-            {popularProducts.length === 0 && (
-              <p className="text-sm text-muted-foreground text-center py-4">Aucun produit.</p>
-            )}
-          </div>
+              <div className="text-right flex-shrink-0">
+                <p className="font-bold text-primary text-sm">{sortBy === "sales" ? product.sales : product.views} {sortBy === "sales" ? "ventes" : "vues"}</p>
+              </div>
+            </div>
+          ))}
+          {popularProducts.length === 0 && (
+            <p className="text-sm text-muted-foreground text-center py-4">Aucun produit.</p>
+          )}
         </div>
       </div>
     </div>

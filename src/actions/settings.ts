@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { getVerifiedAdminSession } from "@/lib/admin-auth";
 import { validateSettings } from "@/lib/validation";
+import { expireStoreCheckouts } from "@/lib/expire-store-checkouts";
 
 export async function getSettings() {
   let settings = await prisma.storeSettings.findUnique({
@@ -37,6 +38,8 @@ export async function updateSettings(data: {
   email: string;
   address: string;
   isVacationMode: boolean;
+  ordersPaused: boolean;
+  seasonalEffects: boolean;
   hoursMonday: string;
   hoursTuesday: string;
   hoursWednesday: string;
@@ -61,5 +64,13 @@ export async function updateSettings(data: {
   });
 
   revalidatePath("/", "layout"); // Revalidate entire app
-  return settings;
+  if (settings.ordersPaused) {
+    try {
+      await expireStoreCheckouts();
+    } catch (error) {
+      console.error("Impossible de fermer les sessions de paiement ouvertes", error);
+      return { openCheckoutsWarning: true };
+    }
+  }
+  return { openCheckoutsWarning: false };
 }

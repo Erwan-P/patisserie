@@ -3,17 +3,20 @@
 import { useCartStore } from "@/lib/store";
 import { useState } from "react";
 import Image from "next/image";
-import { Trash2, Plus, Minus, Calendar, Clock, CreditCard } from "lucide-react";
-import { format, addDays, isBefore, startOfToday } from "date-fns";
+import { Trash2, Plus, Minus, Calendar, CreditCard, Phone } from "lucide-react";
+import { format, addDays, startOfToday } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useRouter } from "next/navigation";
 import type { StoreSettings } from "@prisma/client";
+import { ORDERS_PAUSED_MESSAGE } from "@/lib/order-pause";
 
 export default function PanierClient({ settings, placeholderUrl }: { settings: StoreSettings | null; placeholderUrl: string }) {
   const { items, updateQuantity, removeItem, pickupDate, pickupTime, setPickupSlot } = useCartStore();
   const [loading, setLoading] = useState(false);
   const [cgvAccepted, setCgvAccepted] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
   const router = useRouter();
+  const ordersPaused = settings?.ordersPaused && !settings.isVacationMode;
 
   const total = items.reduce((acc, item) => acc + item.product.price * item.quantity, 0);
 
@@ -78,12 +81,14 @@ export default function PanierClient({ settings, placeholderUrl }: { settings: S
   const dynamicTimeSlots = generateTimeSlots(pickupDate);
 
   const handleCheckout = async () => {
+    if (ordersPaused) return;
     if (!pickupDate || !pickupTime) {
-      alert("Veuillez choisir une date et une heure de retrait.");
+      setCheckoutError("Veuillez choisir une date et une heure de retrait.");
       return;
     }
 
     setLoading(true);
+    setCheckoutError("");
     try {
       const response = await fetch("/api/checkout", {
         method: "POST",
@@ -94,13 +99,14 @@ export default function PanierClient({ settings, placeholderUrl }: { settings: S
       const data = await response.json();
 
       if (!response.ok) {
+        if (data.code === "ORDERS_PAUSED") router.refresh();
         throw new Error(data.error || "Erreur lors de la création de la session Stripe");
       }
 
       // Redirect to Stripe Checkout
       window.location.href = data.url;
-    } catch (error: any) {
-      alert(error.message);
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : "Impossible de préparer le paiement.");
       setLoading(false);
     }
   };
@@ -108,9 +114,6 @@ export default function PanierClient({ settings, placeholderUrl }: { settings: S
   if (items.length === 0) {
     return (
       <div className="bg-muted p-12 rounded-3xl text-center flex flex-col items-center justify-center">
-        <div className="w-20 h-20 bg-background rounded-full flex items-center justify-center mb-6">
-          <Trash2 className="w-8 h-8 text-muted-foreground opacity-50" />
-        </div>
         <h2 className="text-2xl font-serif font-bold mb-4">Votre panier est vide</h2>
         <p className="text-muted-foreground mb-8">Découvrez nos créations et laissez-vous tenter.</p>
         <button 
@@ -168,52 +171,55 @@ export default function PanierClient({ settings, placeholderUrl }: { settings: S
           </div>
         </div>
 
-        {/* Click & Collect Selection */}
-        <div className="bg-background rounded-[40px] shadow-sm border border-border p-6 md:p-8">
-          <h2 className="text-2xl font-serif font-bold mb-6 flex items-center gap-3">
-            <Calendar className="w-6 h-6 text-primary" />
-            Retrait en boutique
-          </h2>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-3">
-              <label className="block text-sm font-bold uppercase tracking-widest text-muted-foreground h-5">Date de retrait</label>
-              <select 
-                value={pickupDate || ""}
-                onChange={(e) => {
-                  setPickupSlot(e.target.value, ""); // Reset time when date changes
-                }}
-                className="w-full bg-muted border-none p-4 rounded-xl font-medium focus:ring-2 focus:ring-primary focus:outline-none appearance-none"
-              >
-                <option value="" disabled>Sélectionner une date</option>
-                {availableDates.map((date) => (
-                  <option key={date.toISOString()} value={format(date, "yyyy-MM-dd")}>
-                    {format(date, "EEEE d MMMM", { locale: fr })}
+        {!ordersPaused && (
+          <div className="bg-background rounded-[40px] shadow-sm border border-border p-6 md:p-8">
+            <h2 className="text-2xl font-serif font-bold mb-6 flex items-center gap-3">
+              <Calendar className="w-6 h-6 text-primary" />
+              Retrait en boutique
+            </h2>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-3">
+                <label htmlFor="pickup-date" className="block text-sm font-bold uppercase tracking-widest text-muted-foreground h-5">Date de retrait</label>
+                <select
+                  id="pickup-date"
+                  value={pickupDate || ""}
+                  onChange={(e) => {
+                    setPickupSlot(e.target.value, ""); // Reset time when date changes
+                  }}
+                  className="w-full bg-muted border-none p-4 rounded-xl font-medium focus:ring-2 focus:ring-primary focus:outline-none appearance-none"
+                >
+                  <option value="" disabled>Sélectionner une date</option>
+                  {availableDates.map((date) => (
+                    <option key={date.toISOString()} value={format(date, "yyyy-MM-dd")}>
+                      {format(date, "EEEE d MMMM", { locale: fr })}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-3">
+                <label htmlFor="pickup-time" className="block text-sm font-bold uppercase tracking-widest text-muted-foreground h-5">Heure de retrait</label>
+                <select
+                  id="pickup-time"
+                  value={pickupTime || ""}
+                  onChange={(e) => setPickupSlot(pickupDate || "", e.target.value)}
+                  disabled={!pickupDate || dynamicTimeSlots.length === 0}
+                  className="w-full bg-muted border-none p-4 rounded-xl font-medium focus:ring-2 focus:ring-primary focus:outline-none appearance-none disabled:opacity-50"
+                >
+                  <option value="" disabled>
+                    {!pickupDate ? "Choisissez d'abord une date" : dynamicTimeSlots.length === 0 ? "Aucun créneau disponible" : "Sélectionner une heure"}
                   </option>
-                ))}
-              </select>
+                  {dynamicTimeSlots.map((time) => (
+                    <option key={time} value={time}>{time}</option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div className="space-y-3">
-              <label className="block text-sm font-bold uppercase tracking-widest text-muted-foreground h-5">Heure de retrait</label>
-              <select 
-                value={pickupTime || ""}
-                onChange={(e) => setPickupSlot(pickupDate || "", e.target.value)}
-                disabled={!pickupDate || dynamicTimeSlots.length === 0}
-                className="w-full bg-muted border-none p-4 rounded-xl font-medium focus:ring-2 focus:ring-primary focus:outline-none appearance-none disabled:opacity-50"
-              >
-                <option value="" disabled>
-                  {!pickupDate ? "Choisissez d'abord une date" : dynamicTimeSlots.length === 0 ? "Aucun créneau disponible" : "Sélectionner une heure"}
-                </option>
-                {dynamicTimeSlots.map((time) => (
-                  <option key={time} value={time}>{time}</option>
-                ))}
-              </select>
-            </div>
+            <p className="text-sm text-muted-foreground mt-4">
+              * Les commandes sont à retirer à notre boutique : {settings?.address}
+            </p>
           </div>
-          <p className="text-sm text-muted-foreground mt-4">
-            * Les commandes sont à retirer à notre boutique : {settings?.address}
-          </p>
-        </div>
+        )}
       </div>
 
       <div className="space-y-6">
@@ -236,43 +242,59 @@ export default function PanierClient({ settings, placeholderUrl }: { settings: S
             </div>
           </div>
 
-          <div className="mb-6">
-            <label className="flex items-start gap-3 cursor-pointer group">
-              <div className="relative flex items-center justify-center mt-1">
-                <input 
-                  type="checkbox" 
-                  checked={cgvAccepted}
-                  onChange={(e) => setCgvAccepted(e.target.checked)}
-                  className="w-5 h-5 border-2 border-primary rounded-md appearance-none checked:bg-primary transition-colors cursor-pointer"
-                />
-                <svg className={`absolute w-3 h-3 text-white pointer-events-none transition-opacity ${cgvAccepted ? 'opacity-100' : 'opacity-0'}`} viewBox="0 0 14 10" fill="none">
-                  <path d="M1 5L4.5 8.5L13 1" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-                </svg>
+          {ordersPaused ? (
+            <div className="group relative">
+              <a href={`tel:${settings.phone.replace(/[^\d+]/g, "")}`} aria-describedby="order-pause-info"
+                className="flex w-full items-center justify-center gap-3 rounded-full bg-primary py-5 text-sm font-bold uppercase tracking-widest text-white focus-visible:outline-2 focus-visible:outline-offset-4">
+                <Phone className="size-5" aria-hidden="true" />
+                Appeler
+              </a>
+              <p id="order-pause-info" className="mt-3 text-sm leading-relaxed md:pointer-events-none md:absolute md:inset-x-0 md:bottom-full md:z-10 md:mt-0 md:rounded-xl md:border md:border-border md:bg-background md:p-3 md:text-foreground md:opacity-0 md:shadow-lg md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+                {ORDERS_PAUSED_MESSAGE}
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="mb-6">
+                <label className="flex items-start gap-3 cursor-pointer group">
+                  <div className="relative flex items-center justify-center mt-1">
+                    <input
+                      type="checkbox"
+                      checked={cgvAccepted}
+                      onChange={(e) => setCgvAccepted(e.target.checked)}
+                      className="w-5 h-5 border-2 border-primary rounded-md appearance-none checked:bg-primary transition-colors cursor-pointer"
+                    />
+                    <svg className={`absolute w-3 h-3 text-white pointer-events-none transition-opacity ${cgvAccepted ? 'opacity-100' : 'opacity-0'}`} viewBox="0 0 14 10" fill="none">
+                      <path d="M1 5L4.5 8.5L13 1" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                    </svg>
+                  </div>
+                  <span className="text-sm opacity-80 group-hover:opacity-100 transition-opacity">
+                    J'accepte les <a href="/legal#cgv" target="_blank" rel="noopener noreferrer" className="underline font-bold hover:text-primary transition-colors">Conditions Générales de Vente</a> et je m'engage à venir récupérer ma commande à la date et heure choisies.
+                  </span>
+                </label>
               </div>
-              <span className="text-sm opacity-80 group-hover:opacity-100 transition-opacity">
-                J'accepte les <a href="/legal#cgv" target="_blank" rel="noopener noreferrer" className="underline font-bold hover:text-primary transition-colors">Conditions Générales de Vente</a> et je m'engage à venir récupérer ma commande à la date et heure choisies.
-              </span>
-            </label>
-          </div>
 
-          <button 
-            onClick={handleCheckout}
-            disabled={loading || !pickupDate || !pickupTime || !cgvAccepted}
-            className="w-full bg-primary hover:bg-primary/90 text-white py-5 rounded-full font-bold uppercase tracking-widest text-sm transition-all shadow-lg flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {loading ? (
-              <span className="animate-pulse">Chargement...</span>
-            ) : (
-              <>
-                <CreditCard className="w-5 h-5" />
-                Payer {total.toFixed(2)} €
-              </>
-            )}
-          </button>
-          
-          <div className="mt-6 flex items-center justify-center gap-2 opacity-50 text-xs">
-            Paiement sécurisé par Stripe
-          </div>
+              <button
+                onClick={handleCheckout}
+                disabled={loading || !pickupDate || !pickupTime || !cgvAccepted}
+                className="w-full bg-primary hover:bg-primary/90 text-white py-5 rounded-full font-bold uppercase tracking-widest text-sm transition-all shadow-lg flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {loading ? (
+                  <span className="animate-pulse">Chargement...</span>
+                ) : (
+                  <>
+                    <CreditCard className="w-5 h-5" />
+                    Payer {total.toFixed(2)} €
+                  </>
+                )}
+              </button>
+
+              <div className="mt-6 flex items-center justify-center gap-2 opacity-50 text-xs">
+                Paiement sécurisé par Stripe
+              </div>
+              {checkoutError && <p role="alert" className="mt-3 text-sm">{checkoutError}</p>}
+            </>
+          )}
         </div>
       </div>
     </div>

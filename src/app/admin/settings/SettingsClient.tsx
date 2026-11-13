@@ -1,9 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { updateSettings } from "@/actions/settings";
-import { Save, Check, AlertTriangle, Clock, MapPin, Phone, Mail } from "lucide-react";
+import { AlertTriangle, Clock, Phone } from "lucide-react";
 import type { StoreSettings } from "@prisma/client";
+
+function SettingsSwitch(props: Pick<React.ComponentProps<"input">, "name" | "checked" | "onChange" | "aria-label" | "aria-describedby">) {
+  return (
+    <span className="relative inline-flex shrink-0">
+      <input {...props} type="checkbox" role="switch" className="peer sr-only" />
+      <span aria-hidden="true" className="relative h-6 w-11 rounded-full bg-muted after:absolute after:left-0.5 after:top-1/2 after:size-5 after:-translate-y-1/2 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-transform peer-checked:bg-red-600 peer-checked:after:translate-x-5 peer-checked:after:border-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-foreground motion-reduce:after:transition-none" />
+    </span>
+  );
+}
 
 function DayScheduleInput({ 
   label, 
@@ -99,23 +108,33 @@ function DayScheduleInput({
 export default function SettingsClient({ initialSettings }: { initialSettings: StoreSettings }) {
   const [formData, setFormData] = useState<StoreSettings>(initialSettings);
   const [isSaving, setIsSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [lastAttempt, setLastAttempt] = useState<StoreSettings | null>(initialSettings);
+  const [saveError, setSaveError] = useState("");
+  const isPending = formData !== lastAttempt;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSaving(true);
-    setSaved(false);
-    
-    try {
-      await updateSettings(formData);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 3000);
-    } catch (error) {
-      console.error("Erreur de sauvegarde", error);
-    } finally {
-      setIsSaving(false);
-    }
-  };
+  useEffect(() => {
+    if (!isPending || isSaving) return;
+
+    const timer = setTimeout(async () => {
+      setIsSaving(true);
+      setLastAttempt(formData);
+      setSaveError("");
+
+      try {
+        const result = await updateSettings(formData);
+        if (result.openCheckoutsWarning) {
+          setSaveError("La pause est active. Certaines pages de paiement peuvent encore être ouvertes.");
+        }
+      } catch (error) {
+        setSaveError("Impossible d’enregistrer les paramètres. Vérifiez les champs avant de réessayer.");
+        console.error("Erreur de sauvegarde", error);
+      } finally {
+        setIsSaving(false);
+      }
+    }, 600);
+
+    return () => clearTimeout(timer);
+  }, [formData, isPending, isSaving]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value, type } = e.target as HTMLInputElement;
@@ -132,7 +151,17 @@ export default function SettingsClient({ initialSettings }: { initialSettings: S
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-8">
+    <form onSubmit={(event) => event.preventDefault()} className="space-y-8">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <span role="status" className={saveError && !isPending ? "text-destructive" : "text-muted-foreground"}>
+          {isSaving || isPending ? "Enregistrement en cours…" : saveError || (lastAttempt === initialSettings ? "Enregistrement automatique actif" : "Modifications enregistrées")}
+        </span>
+        {saveError && !isSaving && !isPending && (
+          <button type="button" onClick={() => setLastAttempt(null)} className="font-semibold underline">
+            Réessayer
+          </button>
+        )}
+      </div>
       
       {/* Mode Vacances */}
       <div className="bg-destructive/10 border-l-4 border-destructive p-6 rounded-r-2xl flex items-start gap-4">
@@ -143,20 +172,31 @@ export default function SettingsClient({ initialSettings }: { initialSettings: S
             Activez ce mode pour afficher un message "Actuellement fermé pour congés" sur la page Contact et masquer les horaires habituels.
           </p>
           <label className="flex items-center gap-3 cursor-pointer">
-            <div className="relative">
-              <input 
-                type="checkbox" 
-                name="isVacationMode"
-                checked={formData.isVacationMode}
-                onChange={handleChange}
-                className="sr-only peer"
-              />
-              <div className="w-11 h-6 bg-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-red-600"></div>
-            </div>
+            <SettingsSwitch name="isVacationMode" checked={formData.isVacationMode} onChange={handleChange} />
             <span className="font-medium text-destructive">Activer le mode Vacances</span>
           </label>
         </div>
       </div>
+
+      <section aria-labelledby="online-settings" className="rounded-2xl border border-border bg-background p-6">
+        <h2 id="online-settings" className="mb-4 text-xl font-bold">Boutique en ligne</h2>
+        <div className="divide-y divide-border">
+          <label className="flex cursor-pointer items-center justify-between gap-4 py-3">
+            <span>
+              <span className="block font-semibold">Suspendre les commandes en ligne</span>
+              <span id="orders-pause-help" className="block text-sm text-muted-foreground">Le panier invite les clients à appeler la boutique.</span>
+            </span>
+            <SettingsSwitch aria-label="Suspendre les commandes en ligne" aria-describedby="orders-pause-help" name="ordersPaused" checked={formData.ordersPaused} onChange={handleChange} />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-4 py-3">
+            <span>
+              <span className="block font-semibold">Effets saisonniers</span>
+              <span id="seasonal-effects-help" className="block text-sm text-muted-foreground">Anime légèrement l’accueil selon la saison.</span>
+            </span>
+            <SettingsSwitch aria-label="Effets saisonniers" aria-describedby="seasonal-effects-help" name="seasonalEffects" checked={formData.seasonalEffects} onChange={handleChange} />
+          </label>
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         {/* Coordonnées */}
@@ -266,26 +306,6 @@ export default function SettingsClient({ initialSettings }: { initialSettings: S
             />
           </div>
         </div>
-      </div>
-
-      <div className="flex justify-end pt-6 border-t border-border">
-        <button
-          type="submit"
-          disabled={isSaving}
-          className="bg-primary text-primary-foreground px-8 py-3 rounded-xl font-bold flex items-center gap-3 hover:bg-primary/90 transition-colors disabled:opacity-50"
-        >
-          {saved ? (
-            <>
-              <Check className="w-5 h-5" />
-              Enregistré !
-            </>
-          ) : (
-            <>
-              <Save className="w-5 h-5" />
-              {isSaving ? "Enregistrement..." : "Enregistrer les modifications"}
-            </>
-          )}
-        </button>
       </div>
 
     </form>

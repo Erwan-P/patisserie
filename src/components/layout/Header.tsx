@@ -18,7 +18,9 @@ export function Header({ logoUrl }: { logoUrl: string }) {
     setMounted(true);
   }, []);
 
-  const totalItems = items.reduce((acc, item) => acc + item.quantity, 0);
+  const totalItems = status === "authenticated"
+    ? items.reduce((acc, item) => acc + item.quantity, 0)
+    : 0;
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border bg-background/80 backdrop-blur-md">

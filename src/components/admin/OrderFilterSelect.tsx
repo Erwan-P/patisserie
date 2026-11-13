@@ -4,6 +4,7 @@ export default function OrderFilterSelect({ defaultValue }: { defaultValue: stri
   return (
     <select
       name="status"
+      aria-label="Filtrer par statut"
       defaultValue={defaultValue}
       onChange={(e) => e.target.form?.submit()}
       className="px-4 py-2 rounded-xl border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary/50 text-sm font-semibold cursor-pointer"

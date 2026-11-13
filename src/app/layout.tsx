@@ -21,6 +21,8 @@ const playfair = Playfair_Display({
 
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
+import SeasonalEffect from "@/components/home/SeasonalEffect";
+import { currentPickupDay } from "@/lib/pickup-date";
 
 export const metadata: Metadata = {
   title: "La Maison Sucrée | Pâtisserie d'Exception",
@@ -42,17 +44,21 @@ export default async function RootLayout({
   await connection();
   const nonce = (await headers()).get("x-nonce") || undefined;
   const settings = await getSettings();
+  const seasons = ["winter", "spring", "summer", "autumn"] as const;
+  const month = currentPickupDay().getUTCMonth();
+  const season = seasons[Math.floor(((month + 1) % 12) / 3)];
 
   return (
     <html lang="fr" className={clsx(inter.variable, playfair.variable)}>
       <body className="antialiased min-h-[100lvh] flex flex-col">
         <AuthProvider nonce={nonce}>
           <Clear2faOnLeave />
-            <Header logoUrl={getSiteAssetUrl("logo.jpg")} />
-            <main className="flex-grow">
-              {children}
-            </main>
-          <Footer settings={settings} />
+          <Header logoUrl={getSiteAssetUrl("logo.jpg")} />
+          <div className="relative isolate flex flex-1 flex-col">
+            <main className="flex-grow">{children}</main>
+            <Footer settings={settings} />
+            {settings.seasonalEffects && <SeasonalEffect season={season} />}
+          </div>
         </AuthProvider>
       </body>
     </html>

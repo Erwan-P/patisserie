@@ -19,14 +19,8 @@ export function AdminSidebar() {
   if (pathname === "/admin/2fa") return null;
 
   return (
-    <aside className="w-64 bg-background border-r border-border flex flex-col h-screen sticky top-0">
-      <div className="h-20 flex items-center px-6 border-b border-border">
-        <Link href="/" className="font-serif text-xl font-bold hover:text-primary transition-colors">
-          La Maison Sucrée
-        </Link>
-      </div>
-
-      <nav className="flex-1 py-6 px-4 space-y-2">
+    <aside className="flex flex-wrap items-center bg-background border-b border-border md:w-64 md:shrink-0 md:border-r md:border-b-0 md:flex-col md:items-stretch md:h-screen md:sticky md:top-0">
+      <nav aria-label="Administration" className="flex flex-1 flex-wrap gap-1 px-2 py-2 md:flex-col md:gap-2 md:px-4 md:py-6">
         {links.map((link) => {
           const Icon = link.icon;
           const isActive = pathname === link.href || (pathname.startsWith(link.href) && link.href !== "/admin");
@@ -35,7 +29,8 @@ export function AdminSidebar() {
             <Link
               key={link.href}
               href={link.href}
-              className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all font-medium text-sm ${
+              aria-current={isActive ? "page" : undefined}
+              className={`flex items-center gap-2 px-2 py-2 rounded-xl transition-all font-medium text-sm md:gap-3 md:px-4 md:py-3 ${
                 isActive
                   ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -48,14 +43,14 @@ export function AdminSidebar() {
         })}
       </nav>
 
-      <div className="p-4 border-t border-border">
+      <div className="p-2 md:p-4 md:border-t border-border">
         <button
           onClick={async () => {
             const { logoutAdmin } = await import("@/actions/auth");
             await logoutAdmin();
             signOut({ callbackUrl: "/" });
           }}
-          className="flex w-full items-center gap-3 px-4 py-3 rounded-xl transition-all font-medium text-sm text-destructive hover:bg-destructive/10"
+          className="flex w-full items-center gap-2 px-2 py-2 rounded-xl transition-all font-medium text-sm text-destructive hover:bg-destructive/10 md:gap-3 md:px-4 md:py-3"
         >
           <LogOut className="w-5 h-5" />
           Déconnexion

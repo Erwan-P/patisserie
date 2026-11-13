@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
+import { ORDERS_PAUSED_MESSAGE } from "@/lib/order-pause";
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string);
 
 type CartInput = {
@@ -86,6 +87,9 @@ export async function POST(req: Request) {
     }
     if (storeSettings?.isVacationMode) {
       return NextResponse.json({ error: "La boutique est actuellement en mode vacances, les commandes sont suspendues." }, { status: 400 });
+    }
+    if (storeSettings.ordersPaused) {
+      return NextResponse.json({ error: ORDERS_PAUSED_MESSAGE, code: "ORDERS_PAUSED" }, { status: 503 });
     }
 
     if (!pickupDate || !pickupTime || !/^\d{4}-\d{2}-\d{2}$/.test(pickupDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(pickupTime)) {
@@ -175,6 +179,15 @@ export async function POST(req: Request) {
         cartItems: JSON.stringify(secureCartItems)
       },
     });
+
+    // Close any session created while the shop was switching to paused mode.
+    const currentSettings = await prisma.storeSettings.findUnique({
+      where: { id: "MAIN" }, select: { ordersPaused: true },
+    });
+    if (currentSettings?.ordersPaused) {
+      await stripe.checkout.sessions.expire(checkoutSession.id);
+      return NextResponse.json({ error: ORDERS_PAUSED_MESSAGE, code: "ORDERS_PAUSED" }, { status: 503 });
+    }
 
     return NextResponse.json({ url: checkoutSession.url });
   } catch (error: unknown) {
