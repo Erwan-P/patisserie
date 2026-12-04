@@ -1,5 +1,15 @@
 # Sécurité et maintenance de la démo
 
+## Accès aux tables Supabase
+
+Le site utilise Prisma côté serveur et NextAuth pour les comptes clients. Les rôles Supabase `anon` et `authenticated` ne doivent accéder à aucune table applicative via la Data API.
+
+Le script `prisma/sql/20261118_secure_data_api.sql` active la RLS sur les dix tables applicatives et retire leurs droits à `anon`, `authenticated` et `PUBLIC`. Il retire également ces droits par défaut pour les prochaines tables créées par `postgres` dans `public`. Les nouvelles tables doivent aussi recevoir la RLS.
+
+La connexion Prisma actuelle utilise `postgres`, qui contourne la RLS. Les contrôles de session, de rôle et de propriété dans le serveur restent donc indispensables. Aucune politique ouverte à tous n'est nécessaire pour servir le catalogue. Supabase Storage possède ses propres permissions.
+
+Le 18 novembre 2026, les 80 contrôles de refus (lecture, création, modification et suppression pour les deux rôles, sur les dix tables) ont réussi sur Supabase. Les lectures Prisma et les écritures de vérification annulées en transaction ont également réussi.
+
 ## Protections applicatives
 
 Les données du profil sont sélectionnées explicitement dans `src/lib/profile.ts`. Aucun hash de mot de passe ou de code de sécurité ne doit être transmis à un composant client.

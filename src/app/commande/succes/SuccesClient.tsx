@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams, useRouter } from "next/navigation";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { useCartStore } from "@/lib/store";
 import { CheckCircle2, XCircle } from "lucide-react";
 
@@ -11,9 +11,8 @@ export default function SuccesClient() {
   const sessionId = searchParams.get("session_id");
   const { clearCart, clearPickupSlot } = useCartStore();
   
-  const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
+  const [status, setStatus] = useState<"loading" | "success" | "pending" | "error">("loading");
   const [errorMessage, setErrorMessage] = useState("");
-  const verifiedRef = useRef(false);
 
   useEffect(() => {
     if (!sessionId) {
@@ -22,15 +21,18 @@ export default function SuccesClient() {
       return;
     }
 
-    if (verifiedRef.current) return;
-    verifiedRef.current = true;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let attempts = 0;
 
     const verifyOrder = async () => {
       try {
+        attempts++;
         const res = await fetch("/api/checkout/verify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session_id: sessionId })
+          body: JSON.stringify({ session_id: sessionId }),
+          signal: controller.signal,
         });
         
         const data = await res.json();
@@ -40,21 +42,25 @@ export default function SuccesClient() {
         }
         
         if (data.success) {
-          // La commande a été créée par le webhook !
           clearCart();
           clearPickupSlot();
           setStatus("success");
         } else if (data.status === "processing") {
-          // Le webhook n'a pas encore fini, on réessaie dans 2 secondes
-          setTimeout(verifyOrder, 2000);
+          if (attempts < 5) timer = setTimeout(verifyOrder, 2000);
+          else setStatus("pending");
         }
-      } catch (error: any) {
+      } catch (error) {
+        if (controller.signal.aborted) return;
         setStatus("error");
-        setErrorMessage(error.message);
+        setErrorMessage(error instanceof Error ? error.message : "Vérification indisponible.");
       }
     };
 
     verifyOrder();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [sessionId, clearCart, clearPickupSlot]);
 
   if (status === "loading") {
@@ -63,6 +69,18 @@ export default function SuccesClient() {
         <div className="w-16 h-16 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
         <h1 className="text-3xl font-serif font-bold animate-pulse">Validation de votre paiement...</h1>
         <p className="text-muted-foreground">Veuillez patienter, ne fermez pas cette page.</p>
+      </div>
+    );
+  }
+
+  if (status === "pending") {
+    return (
+      <div className="space-y-4 rounded-3xl border border-border p-8">
+        <h1 className="text-3xl font-serif font-bold">Paiement en attente</h1>
+        <p>La commande apparaîtra dans votre compte après confirmation du paiement.</p>
+        <button type="button" onClick={() => router.push("/profil")} className="font-semibold underline">
+          Voir mes commandes
+        </button>
       </div>
     );
   }
@@ -91,7 +109,7 @@ export default function SuccesClient() {
       
       <h1 className="text-4xl font-serif font-bold">Commande validée !</h1>
       <p className="text-muted-foreground text-lg max-w-md mx-auto leading-relaxed">
-        Merci pour votre commande. Un email récapitulatif contenant votre facture vous a été envoyé.
+        Merci pour votre commande. Vous pouvez retrouver le récapitulatif dans votre compte.
       </p>
       
       <div className="pt-8 flex flex-col sm:flex-row items-center justify-center gap-4">

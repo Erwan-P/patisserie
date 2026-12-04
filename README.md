@@ -31,6 +31,10 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 ## Deploy on Vercel
 
+Pour le paiement intégré, configurer `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` et `STRIPE_SECRET_KEY` sur le même compte Stripe et dans le même mode. Le formulaire s’affiche dans le panier avec les couleurs de La Maison Sucrée. La page hébergée par Stripe reste disponible quand la clé publiable manque ou que les modes des clés diffèrent.
+
+Avant le déploiement des alertes, appliquer [la mise à jour PostgreSQL des notifications](prisma/sql/20261204_order_admin_notification.sql). Les alertes utilisent les adresses des comptes `ADMIN` dans `User.email` et le SMTP existant. Une modification de `User.email` change aussi l’identifiant de connexion. Laisser le webhook Stripe pointer vers `/api/webhook/stripe` et activer `checkout.session.completed` ainsi que `checkout.session.async_payment_succeeded` si des moyens de paiement différés sont proposés.
+
 Before deploying the seasonal effects and order pause, apply [the PostgreSQL update](prisma/sql/20261113_store_settings.sql) to the target database. It adds both settings with a default of `false` and can be run again safely. The old MySQL migrations are kept for history.
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.

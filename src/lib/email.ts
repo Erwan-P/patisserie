@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 type ReceiptOrder = Prisma.OrderGetPayload<{ include: { items: { include: { product: true } }; user: true } }>;
 import { format } from "date-fns";
 import { fr } from "date-fns/locale";
-import { escapeHtml } from "@/lib/security";
+import { escapeHtml, normalizeEmail } from "@/lib/security";
 
 const transport = nodemailer.createTransport({
   host: process.env.SMTP_HOST || "smtp-relay.brevo.com",
@@ -11,11 +11,65 @@ const transport = nodemailer.createTransport({
   requireTLS: true,
   disableFileAccess: true,
   disableUrlAccess: true,
+  connectionTimeout: 5000,
+  greetingTimeout: 5000,
+  socketTimeout: 8000,
   auth: {
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASS,
   },
 });
+
+export async function sendAdminOrderEmail(
+  recipients: string[],
+  order: ReceiptOrder,
+  pickupDate: string,
+  pickupTime: string,
+) {
+  const [year, month, day] = pickupDate.split("-").map(Number);
+  const date = format(new Date(year, month - 1, day), "EEEE d MMMM yyyy", { locale: fr });
+  const reference = order.id.slice(-8).toUpperCase();
+  const items = order.items.map((item) => `- ${item.quantity} × ${item.product.name}`).join("\n");
+
+  await sendAdminEmail(recipients, `Commande ${reference} à préparer – La Maison Sucrée`, [
+    `La commande ${reference} a été payée et validée.`,
+    `Retrait le ${date} à ${pickupTime}.`,
+    "",
+    items,
+    "",
+    `Total réglé : ${order.total.toFixed(2)} €`,
+    "Consultez l’onglet Commandes de votre espace admin pour la préparer.",
+  ].join("\n"));
+}
+
+export async function sendAdminPasswordAlert(email: string | null, verifiedAt: Date) {
+  const address = normalizeEmail(email);
+  if (!address) throw new Error("Adresse de l’administrateur indisponible.");
+  const date = new Intl.DateTimeFormat("fr-FR", {
+    dateStyle: "long", timeStyle: "long", timeZone: "Europe/Paris",
+  }).format(verifiedAt);
+
+  await sendAdminEmail([address], "Mot de passe administrateur validé – La Maison Sucrée", [
+    `Le mot de passe de votre compte administrateur a été accepté le ${date} (heure de Paris).`,
+    "Cette alerte correspond à la première étape de connexion. Le code à deux facteurs est vérifié séparément.",
+    "Si vous n’êtes pas à l’origine de cette tentative, changez votre mot de passe administrateur.",
+  ].join("\n\n"));
+}
+
+async function sendAdminEmail(recipients: string[], subject: string, text: string) {
+  if (!recipients.length) throw new Error("Aucun destinataire administrateur.");
+  if (!process.env.SMTP_USER || !process.env.SMTP_PASS) throw new Error("SMTP indisponible.");
+
+  const result = await transport.sendMail({
+    bcc: recipients,
+    from: process.env.EMAIL_FROM || "contact@lamaisonsucree.fr",
+    subject,
+    text,
+  });
+  if (result.rejected.length || !result.accepted.length) {
+    throw new Error("Alerte administrateur refusée par le serveur SMTP.");
+  }
+}
 
 export async function sendReceiptEmail(order: ReceiptOrder, pickupDate: string, pickupTime: string) {
   if (!process.env.SMTP_USER) {

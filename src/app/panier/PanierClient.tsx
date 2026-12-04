@@ -9,12 +9,14 @@ import { fr } from "date-fns/locale";
 import { useRouter } from "next/navigation";
 import type { StoreSettings } from "@prisma/client";
 import { ORDERS_PAUSED_MESSAGE } from "@/lib/order-pause";
+import EmbeddedPayment from "./EmbeddedPayment";
 
 export default function PanierClient({ settings, placeholderUrl }: { settings: StoreSettings | null; placeholderUrl: string }) {
   const { items, updateQuantity, removeItem, pickupDate, pickupTime, setPickupSlot } = useCartStore();
   const [loading, setLoading] = useState(false);
   const [cgvAccepted, setCgvAccepted] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
+  const [payment, setPayment] = useState<{ clientSecret: string; publishableKey: string } | null>(null);
   const router = useRouter();
   const ordersPaused = settings?.ordersPaused && !settings.isVacationMode;
 
@@ -81,7 +83,7 @@ export default function PanierClient({ settings, placeholderUrl }: { settings: S
   const dynamicTimeSlots = generateTimeSlots(pickupDate);
 
   const handleCheckout = async () => {
-    if (ordersPaused) return;
+    if (ordersPaused || loading || !cgvAccepted) return;
     if (!pickupDate || !pickupTime) {
       setCheckoutError("Veuillez choisir une date et une heure de retrait.");
       return;
@@ -103,13 +105,23 @@ export default function PanierClient({ settings, placeholderUrl }: { settings: S
         throw new Error(data.error || "Erreur lors de la création de la session Stripe");
       }
 
-      // Redirect to Stripe Checkout
-      window.location.href = data.url;
+      if (typeof data.clientSecret === "string" && typeof data.publishableKey === "string") {
+        setPayment({ clientSecret: data.clientSecret, publishableKey: data.publishableKey });
+        setLoading(false);
+      } else if (typeof data.url === "string") {
+        window.location.assign(data.url);
+      } else {
+        throw new Error("Impossible de préparer le paiement.");
+      }
     } catch (error) {
       setCheckoutError(error instanceof Error ? error.message : "Impossible de préparer le paiement.");
       setLoading(false);
     }
   };
+
+  if (payment && !ordersPaused && !settings?.isVacationMode) {
+    return <EmbeddedPayment {...payment} onBack={() => setPayment(null)} />;
+  }
 
   if (items.length === 0) {
     return (
@@ -284,7 +296,7 @@ export default function PanierClient({ settings, placeholderUrl }: { settings: S
                 ) : (
                   <>
                     <CreditCard className="w-5 h-5" />
-                    Payer {total.toFixed(2)} €
+                    Passer au paiement
                   </>
                 )}
               </button>

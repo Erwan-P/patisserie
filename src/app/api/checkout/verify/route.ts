@@ -1,11 +1,11 @@
 import { isSameOriginRequest } from "@/lib/browser-request";
 import { publicRequestBudget } from "@/lib/request-security";
-import { NextResponse } from "next/server";
-import { sendReceiptEmail } from "@/lib/email";
+import { after, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { fulfillCheckoutSession } from "@/lib/order-fulfillment";
+import { notifyAdminOfPaidOrder, scheduleCustomerReceipt } from "@/lib/order-notifications";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string);
 
@@ -33,20 +33,22 @@ export async function POST(req: Request) {
     }
 
     if (checkoutSession.payment_status !== "paid") {
-      // Le paiement n'est pas encore confirmé, on attend
+      if (checkoutSession.status !== "complete") {
+        return NextResponse.json({ error: "Le paiement n’a pas été terminé. Vous pouvez reprendre depuis le panier." }, { status: 409 });
+      }
       return NextResponse.json({ success: false, status: "processing" });
     }
 
     const result = await fulfillCheckoutSession(checkoutSession);
 
-    // Envoyer l'email de confirmation
-    try {
-      if (result.created) {
-        await sendReceiptEmail(result.order, result.pickupDate, result.pickupTime);
+    scheduleCustomerReceipt(result);
+    after(async () => {
+      try {
+        await notifyAdminOfPaidOrder(result);
+      } catch {
+        console.error("Échec de l’envoi de l’alerte admin.", result.order.id);
       }
-    } catch (emailErr) {
-      console.error("Erreur envoi email (commande créée quand même):", emailErr);
-    }
+    });
 
     console.log(`Commande ${result.order.id} validée via vérification directe Stripe.`);
     return NextResponse.json({ success: true, orderId: result.order.id });

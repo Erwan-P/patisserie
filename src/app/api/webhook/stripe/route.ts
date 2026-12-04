@@ -1,8 +1,8 @@
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
-import { sendReceiptEmail } from "@/lib/email";
 import { fulfillCheckoutSession } from "@/lib/order-fulfillment";
+import { notifyAdminOfPaidOrder, scheduleCustomerReceipt } from "@/lib/order-notifications";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string);
 
@@ -27,22 +27,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Webhook Error" }, { status: 400 });
   }
 
-  if (event.type === "checkout.session.completed") {
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const session = event.data.object as Stripe.Checkout.Session;
+    if (session.payment_status !== "paid") return NextResponse.json({ received: true });
 
     try {
       const result = await fulfillCheckoutSession(session);
-      if (result.created) {
-        try {
-          await sendReceiptEmail(result.order, result.pickupDate, result.pickupTime);
-        } catch (emailError) {
-          console.error("Erreur d'envoi de l'email de commande:", emailError);
-        }
-      }
+      scheduleCustomerReceipt(result);
+      await notifyAdminOfPaidOrder(result);
       
       console.log(`Commande ${result.order.id} validée avec succès via Webhook.`);
     } catch (err: unknown) {
-      console.error("Erreur lors du traitement de la commande:", err);
+      console.error("Échec du traitement du paiement ou de l’alerte admin.", session.id,
+        err instanceof Error ? err.name : "UnknownError");
       // Retourner une erreur 500 indique à Stripe de réessayer plus tard
       return NextResponse.json({ error: "Erreur interne au traitement" }, { status: 500 });
     }

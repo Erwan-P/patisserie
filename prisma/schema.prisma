@@ -108,6 +108,7 @@ model Order {
   status    String      @default("PENDING") // PENDING, PAID, PREPARING, READY, COMPLETED, CANCELLED
   total      Float
   pickupDate DateTime? // Date and time chosen for Click & Collect
+  adminNotificationPending Boolean @default(false)
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
   items     OrderItem[]

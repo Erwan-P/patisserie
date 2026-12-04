@@ -9,6 +9,8 @@ import { credentialVersion, normalizeEmail, escapeHtml } from "@/lib/security";
 import { publicRequestBudget } from "@/lib/request-security";
 import nodemailer from "nodemailer";
 import type { Adapter } from "next-auth/adapters";
+import { after } from "next/server";
+import { sendAdminPasswordAlert } from "@/lib/email";
 
 if (!process.env.NEXTAUTH_URL && process.env.VERCEL_PROJECT_PRODUCTION_URL) {
   process.env.NEXTAUTH_URL = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
@@ -109,6 +111,15 @@ export const authOptions: NextAuthOptions = {
         // Never let a client select or obtain a privileged role.
         if (!user || user.role !== "ADMIN" || !user.password) return null;
         if (!await bcrypt.compare(credentials.password, user.password)) return null;
+
+        const verifiedAt = new Date();
+        after(async () => {
+          try {
+            await sendAdminPasswordAlert(user.email, verifiedAt);
+          } catch {
+            console.error("Échec de l’alerte e-mail après validation du mot de passe administrateur.");
+          }
+        });
 
         return {
           id: user.id,

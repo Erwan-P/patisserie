@@ -14,7 +14,11 @@ function parseMetadata(session: Stripe.Checkout.Session) {
     throw new Error("Métadonnées de paiement incomplètes.");
   }
 
-  const rawItems: unknown = JSON.parse(cartItems);
+  let serializedItems = cartItems;
+  for (let part = 1; session.metadata?.[`cartItems${part}`]; part++) {
+    serializedItems += session.metadata[`cartItems${part}`];
+  }
+  const rawItems: unknown = JSON.parse(serializedItems);
   if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 25) {
     throw new Error("Panier de paiement invalide.");
   }
@@ -86,6 +90,7 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session) {
             id: session.id,
             userId: metadata.userId,
             status: "PAID",
+            adminNotificationPending: true,
             total,
             pickupDate: metadata.pickupDateTime,
             items: {

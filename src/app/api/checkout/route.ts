@@ -165,31 +165,57 @@ export async function POST(req: Request) {
       };
     });
 
-    // Créer la session Stripe
+    const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim();
+    const publicMode = publishableKey?.match(/^pk_(test|live)_/)?.[1];
+    const secretMode = process.env.STRIPE_SECRET_KEY?.match(/^(?:sk|rk)_(test|live)_/)?.[1];
+    const embedded = Boolean(publicMode && publicMode === secretMode);
+    const returnUrl = `${baseUrl}/commande/succes?session_id={CHECKOUT_SESSION_ID}`;
+    // Stripe metadata limits each value to 500 characters.
+    const cart = JSON.stringify(secureCartItems);
+    const cartMetadata: Record<string, string> = { cartItems: cart.slice(0, 450) };
+    for (let offset = 450; offset < cart.length; offset += 450) {
+      cartMetadata[`cartItems${offset / 450}`] = cart.slice(offset, offset + 450);
+    }
+
     const checkoutSession = await stripe.checkout.sessions.create({
       line_items: lineItems,
       mode: "payment",
-      success_url: `${baseUrl}/commande/succes?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${baseUrl}/panier`,
+      ...(embedded
+        ? { ui_mode: "embedded_page", return_url: returnUrl, redirect_on_completion: "always" }
+        : { success_url: returnUrl, cancel_url: `${baseUrl}/panier` }),
+      branding_settings: {
+        background_color: "#FDFBF7",
+        button_color: "#2D2321",
+        border_style: "rounded",
+        font_family: "inter",
+      },
+      locale: "fr",
       customer_email: session.user.email,
       metadata: {
         userId: session.user.id,
         pickupDate,
         pickupTime,
-        cartItems: JSON.stringify(secureCartItems)
+        ...cartMetadata,
       },
     });
 
     // Close any session created while the shop was switching to paused mode.
     const currentSettings = await prisma.storeSettings.findUnique({
-      where: { id: "MAIN" }, select: { ordersPaused: true },
+      where: { id: "MAIN" }, select: { ordersPaused: true, isVacationMode: true },
     });
-    if (currentSettings?.ordersPaused) {
+    if (currentSettings?.ordersPaused || currentSettings?.isVacationMode) {
       await stripe.checkout.sessions.expire(checkoutSession.id);
-      return NextResponse.json({ error: ORDERS_PAUSED_MESSAGE, code: "ORDERS_PAUSED" }, { status: 503 });
+      return NextResponse.json({
+        error: currentSettings.isVacationMode ? "La boutique est fermée pour congés." : ORDERS_PAUSED_MESSAGE,
+        code: "ORDERS_PAUSED",
+      }, { status: 503 });
     }
 
-    return NextResponse.json({ url: checkoutSession.url });
+    if (embedded && checkoutSession.client_secret) {
+      return NextResponse.json({ clientSecret: checkoutSession.client_secret, publishableKey });
+    }
+    if (checkoutSession.url) return NextResponse.json({ url: checkoutSession.url });
+    throw new Error("Session Stripe indisponible.");
   } catch (error: unknown) {
     console.error("Erreur Checkout Stripe:", error);
     return NextResponse.json({ error: "Impossible de préparer le paiement." }, { status: 500 });
