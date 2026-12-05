@@ -1,47 +1,49 @@
-import { headers } from "next/headers";
 import { NextResponse } from "next/server";
-import Stripe from "stripe";
+import type Stripe from "stripe";
+import { checkoutStripe, isStoreCheckout, releaseCheckout } from "@/lib/checkout-session";
+import { readRequestBody, RequestBodyError } from "@/lib/request-body";
 import { fulfillCheckoutSession } from "@/lib/order-fulfillment";
 import { notifyAdminOfPaidOrder, scheduleCustomerReceipt } from "@/lib/order-notifications";
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string);
-
 export async function POST(req: Request) {
-  const body = await req.text();
-  const headersList = await headers();
-  const signature = headersList.get("Stripe-Signature");
+  const signature = req.headers.get("stripe-signature");
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!signature || !webhookSecret) {
     return NextResponse.json({ error: "Webhook non configuré" }, { status: 400 });
   }
   let event: Stripe.Event;
-
   try {
-    event = stripe.webhooks.constructEvent(
-      body,
+    event = checkoutStripe().webhooks.constructEvent(
+      await readRequestBody(req, 256 * 1024),
       signature,
       webhookSecret
     );
   } catch (error: unknown) {
-    console.error("Webhook signature verification failed:", error instanceof Error ? error.message : error);
-    return NextResponse.json({ error: "Webhook Error" }, { status: 400 });
+    const status = error instanceof RequestBodyError ? error.status : 400;
+    return NextResponse.json({ error: "Notification Stripe invalide." }, { status });
   }
 
-  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
-    const session = event.data.object as Stripe.Checkout.Session;
-    if (session.payment_status !== "paid") return NextResponse.json({ received: true });
+  switch (event.type) {
+    case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded":
+    case "checkout.session.expired":
+    case "checkout.session.async_payment_failed": {
+      const session = event.data.object;
+      if (!isStoreCheckout(session)) break;
 
-    try {
-      const result = await fulfillCheckoutSession(session);
-      scheduleCustomerReceipt(result);
-      await notifyAdminOfPaidOrder(result);
-      
-      console.log(`Commande ${result.order.id} validée avec succès via Webhook.`);
-    } catch (err: unknown) {
-      console.error("Échec du traitement du paiement ou de l’alerte admin.", session.id,
-        err instanceof Error ? err.name : "UnknownError");
-      // Retourner une erreur 500 indique à Stripe de réessayer plus tard
-      return NextResponse.json({ error: "Erreur interne au traitement" }, { status: 500 });
+      try {
+        if (session.payment_status === "paid") {
+          const result = await fulfillCheckoutSession(session);
+          scheduleCustomerReceipt(result);
+          await notifyAdminOfPaidOrder(result);
+        } else if (event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") {
+          await releaseCheckout(session);
+        }
+      } catch (error) {
+        console.error("checkout.webhook.failed", event.id, error instanceof Error ? error.name : "UnknownError");
+        return NextResponse.json({ error: "Erreur interne au traitement." }, { status: 500 });
+      }
+      break;
     }
   }
 

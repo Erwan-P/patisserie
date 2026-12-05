@@ -1,4 +1,5 @@
 import { boundedText, normalizeEmail, safeMediaUrl } from "@/lib/security";
+import { parseOpeningHours } from "@/lib/pickup-slots";
 
 type MediaInput = { url: string; type: string; order: number };
 type ProductInput = {
@@ -44,7 +45,7 @@ export function validateSettings(input: Record<string, unknown>) {
   }
   const schedule = (key: string) => {
     const value = boundedText(input[key], "Horaires", 100);
-    if (value !== "Fermé" && !/^\d{2}:\d{2}\s*-\s*\d{2}:\d{2}(?:\s*,\s*\d{2}:\d{2}\s*-\s*\d{2}:\d{2})*$/.test(value)) {
+    if (value !== "Fermé" && !parseOpeningHours(value).length) {
       throw new Error("Format d'horaires invalide.");
     }
     return value;

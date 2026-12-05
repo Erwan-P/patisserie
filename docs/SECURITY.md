@@ -87,3 +87,34 @@ La réécriture change les SHA des commits concernés. Utiliser un `--force-with
 - Le lint global contient des erreurs préexistantes dans les anciens écrans et scripts ; le lint des modules de sécurité et des principaux fichiers corrigés est contrôlé séparément. Il n'a pas été désactivé globalement.
 
 Ces vérifications locales ne prouvent pas le déploiement du correctif sur Vercel, la délivrabilité des e-mails, le paiement de bout en bout ou les réglages privés GitHub/Supabase.
+
+## Revue OWASP du 5 décembre 2026
+
+La revue couvre les dix catégories OWASP. Les contrôles portent sur le code et sur la démo locale, avec des comptes fictifs et le bac à sable Stripe. [OWASP Top 10 2025](https://top10.owasp.org/2025/0x00_2025-Introduction/).
+
+| Catégorie | Points vérifiés |
+|---|---|
+| A01 · Contrôle d’accès | Le profil et le paiement sont recherchés par identifiant de compte. Le calendrier admin vérifie la session et le code de sécurité avant sa lecture SQL. La migration protège les tables de réservation par RLS et retire les droits de la Data API. |
+| A02 · Configuration | En-têtes HTTP et CSP avec nonce, contrôle de l’origine du navigateur et séparation des clés Stripe de test et de production. Les réglages privés des services hébergés restent à vérifier au déploiement. |
+| A03 · Chaîne d’approvisionnement | Audit npm sans vulnérabilité signalée au moment du contrôle. La CI utilise le fichier de verrouillage via `npm ci` et Dependabot suit les dépendances. |
+| A04 · Cryptographie | Signatures Stripe et HMAC des versions de session, mots de passe et codes hachés, TLS exigé pour la messagerie. La saisie de carte reste dans le formulaire Stripe. |
+| A05 · Injection | Requêtes de stock SQL paramétrées. Corps JSON, dates, quantités, horaires, URL de médias et contenu des images contrôlés côté serveur. |
+| A06 · Conception | Une tentative active par compte. Une réservation qui couvre le paiement évite de vendre deux fois le dernier article. Le panier réconcilie la commande même lorsque la confirmation Stripe arrive après un retour. |
+| A07 · Authentification | Quotas par compte, adresse réseau et service. Révocation des sessions lorsque les justificatifs changent. Le parcours de connexion distingue toujours les comptes administrateurs et utilise un code fixe. |
+| A08 · Intégrité | Seules la notification signée ou la consultation côté serveur de Stripe valident un paiement. Le montant des nouvelles commandes est comparé à la somme attendue. La référence du paiement et celle de la tentative sont uniques. |
+| A09 · Journalisation et alertes | Les erreurs du paiement et des notifications sont journalisées sans recopier la requête ni les secrets. L’alerte admin d’une commande peut être réessayée par le webhook. La délivrabilité et la supervision des événements en production restent à vérifier. |
+| A10 · Exceptions | Les requêtes trop volumineuses sont arrêtées pendant la lecture. Une erreur de vérification laisse la tentative en attente. Un paiement d’une ancienne session dont le stock a changé reste visible à l’admin avec un signalement. |
+
+### Résultats des vérifications locales
+
+- Dans le navigateur, retour au panier juste après le clic « Payer » avec une carte de test. Le panier a affiché la vérification, puis s’est vidé après confirmation. La commande figurait comme payée dans le profil.
+- Deux demandes simultanées du même compte ont partagé une tentative Stripe. Un autre compte ne pouvait ni consulter cette tentative ni commander le dernier article réservé. L’annulation a rendu cet article disponible.
+- L’aperçu local a refusé la consultation anonyme d’un paiement, une origine étrangère et une notification Stripe dépourvue de signature. L’accès aux commandes admin a redirigé vers le code de sécurité après l’acceptation du mot de passe.
+- Les 18 tests automatisés couvrent entre autres le maintien des articles ajoutés après le début du paiement, la conservation du panier en cas d’annulation, les créneaux à l’heure de Paris et l’application répétée de la migration sur une base isolée.
+- La compilation de production et le lint des modules de paiement corrigés ont réussi. L’audit npm a signalé zéro vulnérabilité et l’analyse automatisée de l’historique Git n’a relevé aucun secret.
+
+### Déploiement du correctif Stripe
+
+Appliquer `prisma/sql/20261205_checkout_recovery.sql` à Supabase avant de déployer le code qui l’utilise. Cette migration ajoute deux tables techniques et deux champs aux commandes existantes. Elle conserve les comptes et commandes et ne contient aucune donnée de démonstration.
+
+Conserver les événements Stripe `checkout.session.completed` et `checkout.session.async_payment_succeeded`. Les événements `checkout.session.expired` et `checkout.session.async_payment_failed` libèrent les réservations dès réception. Le serveur sait aussi les libérer en vérifiant l’état Stripe lors du retour au panier ou d’une nouvelle commande. [Documentation Stripe sur la finalisation des commandes](https://docs.stripe.com/checkout/fulfillment).

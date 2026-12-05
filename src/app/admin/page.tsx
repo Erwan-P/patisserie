@@ -6,16 +6,17 @@ import { prisma } from "@/lib/prisma";
 import PickupCalendar from "@/components/admin/PickupCalendar";
 import { currentPickupDay, shiftPickupDay } from "@/lib/pickup-date";
 
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { getVerifiedAdminSession } from "@/lib/admin-auth";
 
 export default async function AdminDashboard({
   searchParams,
 }: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const session = await getServerSession(authOptions);
-  const adminName = session?.user?.name || "Administrateur";
+  const session = await getVerifiedAdminSession();
+  if (!session) redirect("/admin/2fa");
+  const adminName = session.user?.name || "Administrateur";
   
   const params = await searchParams;
   const period = (params.period as PeriodFilterType) || "all";

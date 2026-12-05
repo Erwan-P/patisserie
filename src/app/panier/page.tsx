@@ -8,7 +8,7 @@ import { getSiteAssetUrl } from "@/lib/storage";
 export default async function PanierPage() {
   const session = await getServerSession(authOptions);
 
-  if (!session) {
+  if (!session?.user?.id) {
     redirect("/auth/signin");
   }
 
@@ -28,7 +28,7 @@ export default async function PanierPage() {
             Vérifiez vos articles et choisissez votre heure de retrait.
           </p>
         </div>
-        <PanierClient settings={settings} placeholderUrl={getSiteAssetUrl("placeholder_pastry.jpg")} />
+        <PanierClient userId={session.user.id} settings={settings} placeholderUrl={getSiteAssetUrl("placeholder_pastry.jpg")} />
       </div>
     </div>
   );

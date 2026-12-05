@@ -9,7 +9,7 @@
     "storage:cleanup": "node scripts/cleanup-unused-storage.mjs",
     "start": "next start",
     "lint": "eslint",
-    "test:security": "tsx --conditions=react-server --test tests/security.test.ts",
+    "test:security": "tsx --conditions=react-server --test tests/security.test.ts tests/checkout.test.ts",
     "security:scan": "node scripts/check-secrets.mjs",
     "security:rotate-admin": "node --env-file=.env scripts/rotate-admin-credentials.mjs"
   },

@@ -13,12 +13,13 @@ export function Header({ logoUrl }: { logoUrl: string }) {
   const [mounted, setMounted] = useState(false);
   const { data: session, status } = useSession();
   const items = useCartStore((state) => state.items);
+  const ownerId = useCartStore((state) => state.ownerId);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  const totalItems = status === "authenticated"
+  const totalItems = status === "authenticated" && ownerId === session?.user?.id
     ? items.reduce((acc, item) => acc + item.quantity, 0)
     : 0;
 

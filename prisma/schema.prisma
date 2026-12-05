@@ -53,6 +53,7 @@ model User {
   accounts      Account[]
   sessions      Session[]
   orders        Order[]
+  checkoutAttempt CheckoutAttempt?
 }
 
 model RateLimit {
@@ -89,6 +90,7 @@ model Product {
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
   orderItems     OrderItem[]
+  reservations   CheckoutReservation[]
   media          ProductMedia[]
 }
 
@@ -109,9 +111,33 @@ model Order {
   total      Float
   pickupDate DateTime? // Date and time chosen for Click & Collect
   adminNotificationPending Boolean @default(false)
+  checkoutAttemptId String? @unique
+  stockReviewRequired Boolean @default(false)
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
   items     OrderItem[]
+}
+
+model CheckoutAttempt {
+  id              String   @id
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  stripeSessionId String?  @unique
+  expiresAt       DateTime
+  items           CheckoutReservation[]
+
+  @@index([expiresAt])
+}
+
+model CheckoutReservation {
+  checkoutId String
+  checkout   CheckoutAttempt @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity   Int
+
+  @@id([checkoutId, productId])
+  @@index([productId])
 }
 
 model OrderItem {

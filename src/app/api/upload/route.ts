@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { NextResponse } from "next/server";
 import { getVerifiedAdminSession } from "@/lib/admin-auth";
 import { getPublicStorageUrl, getStorageClient, STORAGE_BUCKET } from "@/lib/storage";
+import { readRequestBody, RequestBodyError } from "@/lib/request-body";
 
 export const runtime = "nodejs";
 
@@ -16,10 +17,15 @@ export async function POST(request: Request) {
   }
 
   if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Origine non autorisée." }, { status: 403 });
-  if (Number(request.headers.get("content-length") || 0) > MAX_FILE_SIZE + 65536) return NextResponse.json({ error: "Fichier trop volumineux." }, { status: 413 });
   if (!await publicRequestBudget("upload", session.user.id, 30, 60000)) return NextResponse.json({ error: "Trop de fichiers. Réessayez plus tard." }, { status: 429 });
   try {
-    const formData = await request.formData();
+    const type = request.headers.get("content-type");
+    if (type?.split(";", 1)[0].trim().toLowerCase() !== "multipart/form-data") {
+      return NextResponse.json({ error: "Format non autorisé." }, { status: 415 });
+    }
+    const body = await readRequestBody(request, MAX_FILE_SIZE + 65536);
+    const formData = await new Response(Uint8Array.from(body), { headers: { "Content-Type": type } }).formData()
+      .catch(() => { throw new RequestBodyError("Fichier illisible.", 400); });
     const file = formData.get("file");
 
     if (!(file instanceof File)) {
@@ -86,7 +92,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ url: getPublicStorageUrl(objectPath) });
   } catch (error) {
-    console.error("Upload error:", error);
+    if (error instanceof RequestBodyError) return NextResponse.json({ error: error.message }, { status: error.status });
+    console.error("upload.failed", error instanceof Error ? error.name : "UnknownError");
     return NextResponse.json({ error: "Erreur lors de l'upload de l'image." }, { status: 500 });
   }
 }

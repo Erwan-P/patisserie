@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client";
 import type Stripe from "stripe";
 import { prisma } from "@/lib/prisma";
+import { isCheckoutAttemptId } from "@/lib/checkout-contract";
+import { lockProducts, reservedQuantities } from "@/lib/checkout-stock";
 
 type CheckoutItem = {
   id: string;
@@ -52,36 +54,42 @@ function parseMetadata(session: Stripe.Checkout.Session) {
 }
 
 export async function fulfillCheckoutSession(session: Stripe.Checkout.Session) {
-  if (session.payment_status !== "paid") {
+  if (session.mode !== "payment" || session.currency !== "eur" || session.payment_status !== "paid" ||
+      typeof session.amount_total !== "number" || !Number.isSafeInteger(session.amount_total) || session.amount_total <= 0) {
     throw new Error("Le paiement n'est pas confirmé.");
   }
 
   const metadata = parseMetadata(session);
-  const total = (session.amount_total ?? 0) / 100;
+  const checkoutId = session.metadata?.checkoutId;
+  if (checkoutId && (!isCheckoutAttemptId(checkoutId) ||
+      metadata.items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0) !== session.amount_total)) {
+    throw new Error("Le montant payé ne correspond pas à la commande.");
+  }
+  const total = session.amount_total / 100;
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await prisma.$transaction(async (tx) => {
+        const ids = metadata.items.map(({ id }) => id);
+        await lockProducts(tx, ids);
         const existingOrder = await tx.order.findUnique({
           where: { id: session.id },
           include: { items: { include: { product: true } }, user: true },
         });
         if (existingOrder) return { order: existingOrder, created: false, ...metadata };
 
+        const reserved = await reservedQuantities(tx, ids, checkoutId);
+        let stockReviewRequired = false;
+        // Older Checkout Sessions can arrive without a reservation. Record the paid
+        // order for the shop to resolve while protecting stock already reserved.
         for (const item of metadata.items) {
           const updated = await tx.product.updateMany({
-            where: {
-              id: item.id,
-              isAvailable: true,
-              inventory: { gte: item.quantity },
-            },
-            data: {
-              inventory: { decrement: item.quantity },
-              sales: { increment: item.quantity },
-            },
+            where: { id: item.id, inventory: { gte: item.quantity + (reserved.get(item.id) ?? 0) } },
+            data: { inventory: { decrement: item.quantity }, sales: { increment: item.quantity } },
           });
-          if (updated.count !== 1) {
-            throw new Error("Stock devenu insuffisant pour finaliser la commande.");
+          if (!updated.count) {
+            stockReviewRequired = true;
+            await tx.product.update({ where: { id: item.id }, data: { sales: { increment: item.quantity } } });
           }
         }
 
@@ -91,6 +99,8 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session) {
             userId: metadata.userId,
             status: "PAID",
             adminNotificationPending: true,
+            checkoutAttemptId: checkoutId,
+            stockReviewRequired,
             total,
             pickupDate: metadata.pickupDateTime,
             items: {
@@ -103,9 +113,12 @@ export async function fulfillCheckoutSession(session: Stripe.Checkout.Session) {
           },
           include: { items: { include: { product: true } }, user: true },
         });
+        if (checkoutId) {
+          await tx.checkoutAttempt.deleteMany({ where: { id: checkoutId, userId: metadata.userId, stripeSessionId: session.id } });
+        }
 
         return { order, created: true, ...metadata };
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034" && attempt < 2) {
         continue;

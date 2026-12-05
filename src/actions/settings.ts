@@ -7,30 +7,27 @@ import { validateSettings } from "@/lib/validation";
 import { expireStoreCheckouts } from "@/lib/expire-store-checkouts";
 
 export async function getSettings() {
-  let settings = await prisma.storeSettings.findUnique({
-    where: { id: "MAIN" }
+  const settings = await prisma.storeSettings.findUnique({ where: { id: "MAIN" } });
+  if (settings) return settings;
+
+  return prisma.storeSettings.upsert({
+    where: { id: "MAIN" },
+    update: { id: "MAIN" },
+    create: {
+      id: "MAIN",
+      phone: "+33 1 23 45 67 89",
+      email: "contact@lamaisonsucree.fr",
+      address: "15 Place Vendôme, 75001 Paris, France",
+      isVacationMode: false,
+      hoursMonday: "Fermé",
+      hoursTuesday: "08:00 - 19:30",
+      hoursWednesday: "08:00 - 19:30",
+      hoursThursday: "08:00 - 19:30",
+      hoursFriday: "08:00 - 19:30",
+      hoursSaturday: "08:30 - 20:00",
+      hoursSunday: "08:30 - 14:00",
+    },
   });
-
-  if (!settings) {
-    settings = await prisma.storeSettings.create({
-      data: {
-        id: "MAIN",
-        phone: "+33 1 23 45 67 89",
-        email: "contact@lamaisonsucree.fr",
-        address: "15 Place Vendôme, 75001 Paris, France",
-        isVacationMode: false,
-        hoursMonday: "Fermé",
-        hoursTuesday: "08:00 - 19:30",
-        hoursWednesday: "08:00 - 19:30",
-        hoursThursday: "08:00 - 19:30",
-        hoursFriday: "08:00 - 19:30",
-        hoursSaturday: "08:30 - 20:00",
-        hoursSunday: "08:30 - 14:00",
-      }
-    });
-  }
-
-  return settings;
 }
 
 export async function updateSettings(data: {
@@ -64,11 +61,11 @@ export async function updateSettings(data: {
   });
 
   revalidatePath("/", "layout"); // Revalidate entire app
-  if (settings.ordersPaused) {
+  if (settings.ordersPaused || settings.isVacationMode) {
     try {
       await expireStoreCheckouts();
     } catch (error) {
-      console.error("Impossible de fermer les sessions de paiement ouvertes", error);
+      console.error("checkout.pause.failed", error instanceof Error ? error.name : "UnknownError");
       return { openCheckoutsWarning: true };
     }
   }

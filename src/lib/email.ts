@@ -31,10 +31,13 @@ export async function sendAdminOrderEmail(
   const reference = order.id.slice(-8).toUpperCase();
   const items = order.items.map((item) => `- ${item.quantity} × ${item.product.name}`).join("\n");
 
-  await sendAdminEmail(recipients, `Commande ${reference} à préparer – La Maison Sucrée`, [
+  const subject = order.stockReviewRequired ? "Stock à vérifier" : "À préparer";
+  const stockWarning = order.stockReviewRequired ? ["Vérifiez le stock avant de préparer cette commande.", ""] : [];
+  await sendAdminEmail(recipients, `Commande ${reference} – ${subject} – La Maison Sucrée`, [
     `La commande ${reference} a été payée et validée.`,
     `Retrait le ${date} à ${pickupTime}.`,
     "",
+    ...stockWarning,
     items,
     "",
     `Total réglé : ${order.total.toFixed(2)} €`,

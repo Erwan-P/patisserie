@@ -38,6 +38,7 @@ export default function ProfileClient({ user }: { user: ProfileData }) {
       alert(res.error);
       setIsDeleting(false);
     } else {
+      useCartStore.getState().clearCart();
       signOut({ callbackUrl: "/" });
     }
   };

@@ -12,13 +12,12 @@ export const metadata = {
 export default async function ProfilPage() {
   const session = await getServerSession(authOptions);
 
-  if (!session || !session.user?.email) {
+  if (!session?.user?.id) {
     redirect("/auth/signin");
   }
 
-  // Fetch full user data and orders
   const user = await prisma.user.findUnique({
-    where: { email: session.user.email },
+    where: { id: session.user.id },
     select: profileSelect,
   });
 

@@ -1,11 +1,12 @@
 "use server";
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { validateProduct } from "@/lib/validation";
 import { publicRequestBudget } from "@/lib/request-security";
 import { prisma } from "@/lib/prisma";
 import { getVerifiedAdminSession } from "@/lib/admin-auth";
 import { removeUnreferencedStorageUrls } from "@/lib/storage-cleanup";
+import { CheckoutUnavailable, lockProducts, reservedQuantities } from "@/lib/checkout-stock";
 
 async function rebalanceSignatureOrders(tx: Prisma.TransactionClient, productId: string, targetOrder: number) {
   // Get all active signatures except the current one, ordered by their current signatureOrder
@@ -152,6 +153,11 @@ export async function updateProduct(
       : null;
 
     const product = await prisma.$transaction(async (tx) => {
+      await lockProducts(tx, [id]);
+      const reserved = (await reservedQuantities(tx, [id])).get(id) ?? 0;
+      if (data.inventory < reserved) {
+        throw new CheckoutUnavailable(`${reserved} unité(s) sont réservées par des paiements en cours.`);
+      }
       const updateData: Prisma.ProductUpdateInput = {
         name: data.name,
         description: data.description,
@@ -211,6 +217,7 @@ export async function updateProduct(
 
     return { success: true, product };
   } catch (error) {
+    if (error instanceof CheckoutUnavailable) return { error: error.message };
     console.error("Update product error:", error);
     return { error: "Erreur lors de la modification du produit." };
   }
@@ -245,6 +252,9 @@ export async function deleteProduct(id: string) {
 
     return { success: true };
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      return { error: "Ce produit est lié à une commande ou à un paiement en cours." };
+    }
     console.error("Delete product error:", error);
     return { error: "Erreur lors de la suppression du produit." };
   }

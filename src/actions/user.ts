@@ -5,11 +5,12 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { boundedText } from "@/lib/security";
+import { getCheckoutStatus } from "@/lib/checkout-session";
 
 export async function updateProfile(name: string) {
   const session = await getServerSession(authOptions);
   
-  if (!session || !session.user?.email) {
+  if (!session?.user?.id) {
     return { error: "Non autorisé." };
   }
 
@@ -31,23 +32,33 @@ export async function updateProfile(name: string) {
 export async function deleteAccount() {
   const session = await getServerSession(authOptions);
   
-  if (!session || !session.user?.email) {
+  const userId = session?.user?.id;
+  if (!userId) {
     return { error: "Non autorisé." };
   }
 
   try {
-    await prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({ where: { id: session.user.id }, select: { id: true, role: true, email: true } });
-      if (!user) return;
-      if (user.role === "ADMIN") throw new Error("La suppression du compte administrateur est interdite.");
+    const attempt = await prisma.checkoutAttempt.findUnique({ where: { userId } });
+    if (attempt && attempt.expiresAt <= new Date()) await getCheckoutStatus(userId, { checkoutId: attempt.id });
+
+    return await prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, role: true, email: true } });
+      if (!user) return { success: true };
+      if (user.role === "ADMIN") return { error: "La suppression du compte administrateur est interdite." };
+      const pending = await tx.checkoutAttempt.findUnique({ where: { userId } });
+      if (pending) return { error: "Terminez ou annulez le paiement depuis votre panier avant de fermer votre compte." };
+      const activeOrder = await tx.order.findFirst({
+        where: { userId, status: { in: ["PAID", "PREPARING", "READY"] } },
+        select: { id: true },
+      });
+      if (activeOrder) return { error: "Votre compte pourra être fermé après le retrait de vos commandes en cours." };
       await tx.order.deleteMany({ where: { userId: user.id } });
       await tx.account.deleteMany({ where: { userId: user.id } });
       await tx.session.deleteMany({ where: { userId: user.id } });
       if (user.email) await tx.verificationToken.deleteMany({ where: { identifier: user.email } });
       await tx.user.delete({ where: { id: user.id } });
+      return { success: true };
     }, { isolationLevel: "Serializable" });
-    // NextAuth will handle the session cookie deletion on client side after calling signOut
-    return { success: true };
   } catch (error) {
     console.error("Error deleting account:", error);
     return { error: "Erreur lors de la suppression du compte." };

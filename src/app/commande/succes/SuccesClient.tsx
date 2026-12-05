@@ -2,57 +2,55 @@
 
 import { useSearchParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useCartStore } from "@/lib/store";
+import { useSession } from "next-auth/react";
+import { reconcileCheckout, verifyCheckout } from "@/lib/checkout-client";
 import { CheckCircle2, XCircle } from "lucide-react";
 
 export default function SuccesClient() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const sessionId = searchParams.get("session_id");
-  const { clearCart, clearPickupSlot } = useCartStore();
+  const { data: session, status: sessionStatus } = useSession();
+  const userId = session?.user?.id;
   
-  const [status, setStatus] = useState<"loading" | "success" | "pending" | "error">("loading");
-  const [errorMessage, setErrorMessage] = useState("");
+  const [verification, setVerification] = useState<{
+    sessionId: string;
+    userId: string;
+    status: "success" | "pending" | "error";
+    error?: string;
+  } | null>(null);
 
   useEffect(() => {
-    if (!sessionId) {
-      setStatus("error");
-      setErrorMessage("Aucune session trouvée.");
-      return;
-    }
+    if (!sessionId || !userId) return;
 
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let attempts = 0;
+    const reference = { sessionId, userId };
 
     const verifyOrder = async () => {
       try {
         attempts++;
-        const res = await fetch("/api/checkout/verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session_id: sessionId }),
-          signal: controller.signal,
-        });
-        
-        const data = await res.json();
-        
-        if (!res.ok) {
-          throw new Error(data.error || "Erreur de vérification");
-        }
-        
-        if (data.success) {
-          clearCart();
-          clearPickupSlot();
-          setStatus("success");
-        } else if (data.status === "processing") {
-          if (attempts < 5) timer = setTimeout(verifyOrder, 2000);
-          else setStatus("pending");
+        const data = await verifyCheckout({ sessionId }, undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        await reconcileCheckout(userId, data);
+        if (data.status === "paid") {
+          setVerification({ ...reference, status: "success" });
+        } else if (data.status === "preparing" || data.status === "processing") {
+          if (attempts < 5) timer = setTimeout(verifyOrder, 3000);
+          else setVerification({ ...reference, status: "pending" });
+        } else {
+          setVerification({
+            ...reference, status: "error",
+            error: "Le paiement n’a pas été confirmé. Vous pouvez vérifier son état depuis le panier.",
+          });
         }
       } catch (error) {
         if (controller.signal.aborted) return;
-        setStatus("error");
-        setErrorMessage(error instanceof Error ? error.message : "Vérification indisponible.");
+        setVerification({
+          ...reference, status: "error",
+          error: error instanceof Error ? error.message : "Vérification indisponible.",
+        });
       }
     };
 
@@ -61,14 +59,20 @@ export default function SuccesClient() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [sessionId, clearCart, clearPickupSlot]);
+  }, [sessionId, userId]);
+
+  const current = verification && verification.sessionId === sessionId && verification.userId === userId ? verification : null;
+  let errorMessage = current?.error;
+  if (!sessionId) errorMessage = "Aucune session trouvée.";
+  else if (!userId && sessionStatus !== "loading") errorMessage = "Reconnectez-vous pour retrouver votre commande.";
+  const status = errorMessage ? "error" : current?.status ?? "loading";
 
   if (status === "loading") {
     return (
-      <div className="space-y-6">
+      <div className="space-y-6" role="status">
         <div className="w-16 h-16 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
         <h1 className="text-3xl font-serif font-bold animate-pulse">Validation de votre paiement...</h1>
-        <p className="text-muted-foreground">Veuillez patienter, ne fermez pas cette page.</p>
+        <p className="text-muted-foreground">Nous vérifions la confirmation de Stripe.</p>
       </div>
     );
   }

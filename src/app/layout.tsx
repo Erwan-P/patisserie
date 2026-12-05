@@ -35,6 +35,7 @@ export const metadata: Metadata = {
 
 import { getSettings } from "@/actions/settings";
 import { AuthProvider } from "@/components/providers/AuthProvider";
+import CheckoutSync from "@/components/providers/CheckoutSync";
 
 export default async function RootLayout({
   children,
@@ -52,6 +53,7 @@ export default async function RootLayout({
     <html lang="fr" className={clsx(inter.variable, playfair.variable)}>
       <body className="antialiased min-h-[100lvh] flex flex-col">
         <AuthProvider nonce={nonce}>
+          <CheckoutSync />
           <Clear2faOnLeave />
           <Header logoUrl={getSiteAssetUrl("logo.jpg")} />
           <div className="relative isolate flex flex-1 flex-col">

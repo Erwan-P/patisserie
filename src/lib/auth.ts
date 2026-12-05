@@ -162,7 +162,7 @@ export const authOptions: NextAuthOptions = {
       const id = user?.id || token.id;
       if (typeof id !== "string") throw new Error("Session révoquée.");
       const current = await prisma.user.findUnique({
-        where: { id }, select: { id: true, role: true, password: true, twoFactorHash: true },
+        where: { id }, select: { id: true, email: true, role: true, password: true, twoFactorHash: true },
       });
       if (!current) throw new Error("Session révoquée.");
       const version = credentialVersion(current);
@@ -174,6 +174,7 @@ export const authOptions: NextAuthOptions = {
       } else if (token.securityVersion !== version || !token.sessionId) {
         throw new Error("Session révoquée.");
       }
+      token.email = current.email;
       return token;
     },
   },

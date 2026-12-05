@@ -112,6 +112,7 @@ export default async function AdminOrdersPage({
                   </td>
                   <td className="px-6 py-4 text-right">
                     <OrderStatusSelect id={order.id} currentStatus={order.status} />
+                    {order.stockReviewRequired && <p className="mt-2 text-sm font-medium text-destructive">Stock à vérifier</p>}
                   </td>
                 </tr>
               ))
