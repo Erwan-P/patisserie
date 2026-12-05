@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ISeasonalFX } from "seasonalfx";
 
 const effects = {
-  winter: { variant: "light", intensity: "subtle" },
+  winter: { variant: "light", intensity: "moderate" },
   spring: { variant: "softPetals", intensity: "subtle" },
   summer: { variant: "sunDust", intensity: "subtle" },
   autumn: { variant: "maple", intensity: "subtle" },
